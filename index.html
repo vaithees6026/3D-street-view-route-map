@@ -1,0 +1,1941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CASR BVLOS - Route Map Creator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+
+:root{
+  --bg:#050509;
+  --surface:#0d0d18;
+  --card:#111120;
+  --border:#1c1c32;
+  --border2:#252540;
+  --accent:#00e5ff;
+  --accent2:#7c3aed;
+  --green:#00d68f;
+  --red:#ff3b5c;
+  --orange:#ff9d00;
+  --yellow:#ffe600;
+  --text:#e8e8f0;
+  --muted:#555570;
+  --mono:'JetBrains Mono',monospace;
+  --head:'Syne',sans-serif;
+}
+
+body{
+  font-family:var(--mono);
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* Scanline overlay */
+body::before{
+  content:'';
+  position:fixed;
+  top:0;left:0;right:0;bottom:0;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,229,255,0.012) 2px,rgba(0,229,255,0.012) 4px);
+  pointer-events:none;
+  z-index:9999;
+}
+
+.app{
+  display:grid;
+  grid-template-columns:1fr 440px;
+  grid-template-rows:auto 1fr;
+  height:100vh;
+  gap:0;
+}
+
+/* ── HEADER ── */
+.topbar{
+  grid-column:1/-1;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  padding:10px 20px;
+  display:flex;
+  align-items:center;
+  gap:20px;
+}
+.topbar h1{
+  font-family:var(--head);
+  font-size:15px;
+  font-weight:800;
+  letter-spacing:2px;
+  text-transform:uppercase;
+  color:var(--accent);
+  text-shadow:0 0 20px rgba(0,229,255,0.4);
+}
+.tab-group{
+  display:flex;
+  gap:4px;
+  margin-left:auto;
+}
+.tab-btn{
+  padding:6px 18px;
+  font-family:var(--mono);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:1px;
+  text-transform:uppercase;
+  border:1px solid var(--border2);
+  background:transparent;
+  color:var(--muted);
+  border-radius:6px;
+  cursor:pointer;
+  transition:all 0.2s;
+}
+.tab-btn.active{
+  background:var(--accent);
+  color:#000;
+  border-color:var(--accent);
+  box-shadow:0 0 14px rgba(0,229,255,0.35);
+}
+.tab-btn:not(.active):hover{
+  border-color:var(--accent);
+  color:var(--accent);
+}
+
+/* ── MAP ── */
+.map-col{
+  position:relative;
+  overflow:hidden;
+  border-right:1px solid var(--border);
+}
+#map{width:100%;height:100%;}
+
+.map-toolbar{
+  position:absolute;
+  top:12px;
+  left:12px;
+  z-index:1000;
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.mtb{
+  padding:7px 14px;
+  font-family:var(--mono);
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:0.5px;
+  border:1px solid transparent;
+  border-radius:7px;
+  cursor:pointer;
+  transition:all 0.2s;
+  backdrop-filter:blur(12px);
+  text-transform:uppercase;
+}
+.mtb-start{background:rgba(0,214,143,0.8);color:#000;border-color:rgba(0,214,143,0.5);}
+.mtb-start.active{background:var(--green);box-shadow:0 0 14px rgba(0,214,143,0.5);}
+.mtb-end{background:rgba(255,59,92,0.8);color:#fff;border-color:rgba(255,59,92,0.5);}
+.mtb-end.active{background:var(--red);box-shadow:0 0 14px rgba(255,59,92,0.5);}
+.mtb-wp{background:rgba(0,229,255,0.7);color:#000;border-color:rgba(0,229,255,0.4);}
+.mtb-wp.active{background:var(--accent);box-shadow:0 0 14px rgba(0,229,255,0.5);}
+.mtb-clr{background:rgba(30,30,60,0.85);color:var(--muted);border-color:var(--border2);}
+.mtb-clr:hover{color:var(--text);border-color:var(--border2);}
+.mtb-fly{background:rgba(124,58,237,0.85);color:#fff;border-color:rgba(124,58,237,0.5);}
+.mtb-fly:hover{transform:translateY(-1px);box-shadow:0 0 14px rgba(124,58,237,0.5);}
+
+/* ── DRONE CAM (LIVE FEED WINDOW) ── */
+.drone-cam{
+  position:absolute;
+  top:60px;right:16px;
+  width:340px;
+  background:rgba(8,8,18,0.96);
+  border:1px solid var(--border2);
+  border-radius:12px;
+  box-shadow:0 12px 40px rgba(0,0,0,0.55), 0 0 0 1px rgba(0,229,255,0.08);
+  z-index:1200;
+  display:none;
+  flex-direction:column;
+  overflow:hidden;
+  backdrop-filter:blur(10px);
+  user-select:none;
+}
+.drone-cam.open{display:flex;}
+.drone-cam.minimized .dc-body{display:none;}
+.dc-head{
+  display:flex;align-items:center;gap:7px;
+  padding:8px 10px;
+  background:linear-gradient(135deg,#15152a,#0d0d18);
+  border-bottom:1px solid var(--border2);
+  cursor:move;
+}
+.dc-dot{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--red);
+  box-shadow:0 0 8px rgba(255,59,92,0.8);
+  animation:dcBlink 1.4s infinite;
+  flex-shrink:0;
+}
+@keyframes dcBlink{0%,50%{opacity:1;}25%{opacity:0.25;}}
+.dc-title{
+  font-size:9px;font-weight:700;letter-spacing:1px;color:var(--text);
+  flex:1;font-family:var(--mono);
+}
+.dc-min,.dc-close{
+  font-size:13px;color:var(--muted);cursor:pointer;
+  width:18px;height:18px;display:flex;align-items:center;justify-content:center;
+  border-radius:4px;
+}
+.dc-min:hover,.dc-close:hover{background:rgba(255,255,255,0.08);color:var(--text);}
+.dc-body{display:flex;flex-direction:column;}
+.sv-pano{
+  width:100%;height:200px;
+  background:#000;
+  position:relative;
+}
+.sv-pano .gm-style{border-radius:0 !important;}
+.dc-hud{
+  display:flex;justify-content:space-between;
+  padding:7px 10px;
+  background:#05050a;
+  border-top:1px solid var(--border2);
+  border-bottom:1px solid var(--border2);
+}
+.dc-hud-row{display:flex;flex-direction:column;align-items:center;gap:2px;}
+.dc-hud-row span{font-size:8px;color:var(--muted);letter-spacing:0.5px;}
+.dc-hud-row b{font-size:11px;color:var(--accent);font-weight:700;}
+.dc-controls{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 10px;
+}
+.dc-btn{
+  width:28px;height:28px;border-radius:50%;
+  background:var(--accent);color:#000;border:none;
+  font-size:11px;cursor:pointer;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+}
+.dc-btn:hover{box-shadow:0 0 12px rgba(0,229,255,0.5);}
+.dc-controls input[type="range"]{flex:1;}
+.dc-controls select{
+  background:#080813;border:1px solid var(--border2);color:var(--text);
+  font-family:var(--mono);font-size:10px;border-radius:5px;padding:4px;
+}
+.dc-status{
+  font-size:9px;color:var(--muted);padding:0 10px 9px;line-height:1.5;min-height:14px;
+}
+@media(max-width:900px){
+  .drone-cam{width:88vw;right:6vw;top:54px;}
+}
+
+/* ── PANEL ── */
+.panel-col{
+  display:flex;
+  flex-direction:column;
+  overflow-y:auto;
+  background:var(--surface);
+}
+.panel-col::-webkit-scrollbar{width:5px;}
+.panel-col::-webkit-scrollbar-track{background:var(--bg);}
+.panel-col::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
+
+/* ── TABS CONTENT ── */
+.tab-panel{display:none;padding:16px;flex-direction:column;gap:12px;}
+.tab-panel.visible{display:flex;}
+
+/* ── CARD ── */
+.card{
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:16px;
+}
+.card-head{
+  font-size:10px;
+  letter-spacing:1.5px;
+  text-transform:uppercase;
+  color:var(--muted);
+  font-weight:700;
+  margin-bottom:12px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.card-head::before{
+  content:'';
+  display:inline-block;
+  width:3px;height:12px;
+  background:var(--accent);
+  border-radius:2px;
+}
+
+/* ── COORD GRID ── */
+.coord-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.coord-box{background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:12px;}
+.coord-box label{
+  font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;
+  display:block;margin-bottom:8px;font-weight:700;
+}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle;}
+.dot-s{background:var(--green);}
+.dot-e{background:var(--red);}
+
+.inp{
+  width:100%;
+  background:#080813;
+  border:1px solid var(--border2);
+  border-radius:5px;
+  padding:7px 9px;
+  color:var(--text);
+  font-size:11px;
+  font-family:var(--mono);
+  outline:none;
+  transition:border-color 0.2s;
+  margin-bottom:5px;
+}
+.inp:last-child{margin-bottom:0;}
+.inp:focus{border-color:var(--accent);}
+.inp::placeholder{color:#2a2a45;}
+
+/* ── SLIDERS ── */
+.slider-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;}
+.slider-label{font-size:11px;color:var(--muted);flex:0 0 120px;}
+input[type="range"]{
+  flex:1;-webkit-appearance:none;appearance:none;
+  height:5px;background:var(--border2);border-radius:3px;outline:none;
+}
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;
+  width:16px;height:16px;background:var(--accent);
+  border-radius:50%;cursor:pointer;border:2px solid #000;
+}
+.slider-val{
+  font-size:12px;font-weight:700;color:var(--accent);
+  min-width:52px;text-align:right;
+}
+
+/* ── NUMBER INPUTS ── */
+.num-inp{
+  width:80px;
+  background:#080813;border:1px solid var(--border2);border-radius:5px;
+  padding:6px 8px;color:var(--text);font-size:12px;font-family:var(--mono);
+  outline:none;transition:border-color 0.2s;
+}
+.num-inp:focus{border-color:var(--accent);}
+
+/* ── MANUAL WP LIST ── */
+.manual-wp-list{max-height:140px;overflow-y:auto;margin-bottom:8px;}
+.manual-wp-list::-webkit-scrollbar{width:4px;}
+.manual-wp-list::-webkit-scrollbar-thumb{background:var(--border2);}
+.mwp-item{
+  display:flex;align-items:center;gap:8px;
+  padding:6px 10px;background:var(--surface);
+  border:1px solid var(--border2);border-radius:7px;margin-bottom:5px;
+}
+.mwp-num{
+  background:var(--accent);color:#000;
+  width:20px;height:20px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:9px;font-weight:700;flex-shrink:0;
+}
+.mwp-coord{flex:1;font-size:10px;color:#aaa;}
+.mwp-del{
+  background:none;border:none;color:var(--red);
+  cursor:pointer;font-size:15px;padding:2px 5px;border-radius:4px;
+  transition:background 0.2s;
+}
+.mwp-del:hover{background:rgba(255,59,92,0.15);}
+
+/* ── BUTTONS ── */
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+.btn{
+  padding:9px 18px;font-family:var(--mono);font-size:11px;font-weight:700;
+  letter-spacing:0.5px;text-transform:uppercase;
+  border:none;border-radius:8px;cursor:pointer;
+  transition:all 0.25s;flex:1;min-width:100px;
+}
+.btn-primary{background:linear-gradient(135deg,var(--accent2),#4f46e5);color:#fff;}
+.btn-primary:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(124,58,237,0.35);}
+.btn-primary:disabled{opacity:0.45;cursor:not-allowed;transform:none;}
+.btn-success{background:linear-gradient(135deg,var(--green),#00a870);color:#000;}
+.btn-success:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,214,143,0.3);}
+.btn-warn{background:linear-gradient(135deg,var(--orange),#e06400);color:#000;}
+.btn-warn:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(255,157,0,0.3);}
+.btn-fence{background:linear-gradient(135deg,#ff3b5c,#c0003a);color:#fff;}
+.btn-fence:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(255,59,92,0.3);}
+.btn-fence:disabled{opacity:0.45;cursor:not-allowed;transform:none;}
+.btn-shp{background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;}
+.btn-shp:hover{transform:translateY(-1px);box-shadow:0 6px 18px rgba(124,58,237,0.3);}
+
+/* ── STATUS ── */
+.status-bar{
+  font-size:11px;color:var(--muted);
+  padding:6px 0;min-height:22px;line-height:1.5;
+}
+
+/* ── STATS ── */
+.stats-grid{
+  display:none;
+  grid-template-columns:repeat(4,1fr);
+  gap:6px;margin-bottom:4px;
+}
+.stat-card{
+  background:var(--surface);border:1px solid var(--border2);
+  border-radius:7px;padding:10px 6px;text-align:center;
+}
+.stat-label{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;}
+.stat-value{font-size:17px;font-weight:700;color:#fff;}
+
+/* ── WP TABLE ── */
+.wp-list{
+  display:none;max-height:180px;overflow-y:auto;
+  border:1px solid var(--border2);border-radius:8px;margin-bottom:6px;
+}
+.wp-list::-webkit-scrollbar{width:4px;}
+.wp-list::-webkit-scrollbar-thumb{background:var(--border2);}
+table{width:100%;border-collapse:collapse;font-size:10px;table-layout:fixed;}
+thead tr{background:var(--surface);position:sticky;top:0;z-index:1;}
+th{padding:7px 8px;text-align:left;font-weight:700;color:var(--muted);font-size:9px;text-transform:uppercase;letter-spacing:0.5px;}
+th:first-child{width:34px;}
+td{padding:5px 8px;font-family:var(--mono);font-size:10px;color:#aaa;}
+tr.row-ep{background:rgba(0,229,255,0.05);}
+tr+tr{border-top:1px solid var(--border);}
+
+/* ── GEOFENCE PANEL ── */
+.fence-preview{
+  background:#080813;border:1px solid var(--border2);border-radius:8px;
+  padding:12px;font-size:10px;color:var(--muted);min-height:60px;
+  line-height:1.7;
+}
+.fence-preview .ok{color:var(--green);}
+.fence-preview .bad{color:var(--red);}
+
+.alt-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+.alt-box{background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:12px;}
+.alt-box label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;display:block;margin-bottom:6px;font-weight:700;}
+.alt-row{display:flex;align-items:center;gap:6px;}
+.alt-row .num-inp{flex:1;}
+.alt-unit{font-size:10px;color:var(--muted);}
+
+/* ── TOLERANCE DUAL ── */
+.tol-dual{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+.tol-side{background:var(--surface);border:1px solid var(--border2);border-radius:8px;padding:12px;}
+.tol-side label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;display:block;margin-bottom:8px;font-weight:700;}
+.tol-side .slider-row{margin-bottom:0;}
+
+/* ── FENCE BUFFER VIZ ── */
+.buf-viz{
+  position:relative;height:32px;border-radius:6px;
+  background:linear-gradient(90deg,rgba(255,59,92,0.15),rgba(0,229,255,0.12),rgba(255,59,92,0.15));
+  border:1px solid var(--border2);margin-bottom:10px;
+  display:flex;align-items:center;justify-content:center;
+}
+.buf-road{
+  position:absolute;height:100%;
+  background:rgba(0,229,255,0.08);
+  border-left:2px solid rgba(0,229,255,0.5);
+  border-right:2px solid rgba(0,229,255,0.5);
+  top:0;
+}
+.buf-label{font-size:9px;color:var(--muted);z-index:1;position:relative;pointer-events:none;}
+.buf-l-label,.buf-r-label{position:absolute;font-size:9px;color:var(--red);top:50%;transform:translateY(-50%);}
+.buf-l-label{left:6px;}
+.buf-r-label{right:6px;}
+
+/* ── SECTION DIVIDER ── */
+.divider{border:none;border-top:1px solid var(--border);margin:4px 0;}
+
+/* ── LEAFLET DARK ── */
+.leaflet-tile-pane{filter:brightness(0.85) saturate(0.7);}
+.leaflet-popup-content-wrapper{background:var(--card);border:1px solid var(--border2);color:var(--text);border-radius:8px;}
+.leaflet-popup-tip{background:var(--card);}
+
+@media(max-width:900px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto 45vh 1fr;}
+  .map-col{grid-row:2;}
+  .panel-col{grid-row:3;}
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <img src="data:image/png;base64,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" alt="CASR Logo" style="height:40px;width:auto;object-fit:contain;"><h1>CASR BVLOS — Route Map Creator</h1>
+    <div class="tab-group">
+      <button class="tab-btn active" id="tabWP" onclick="switchTab('wp')">Waypoints KML</button>
+      <button class="tab-btn" id="tabFence" onclick="switchTab('fence')">3D Geofence SHP</button>
+      <button class="tab-btn" id="tabFly" onclick="switchTab('fly')">3D Flight View</button>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div class="map-col">
+    <div class="map-toolbar">
+      <button class="mtb mtb-start active" id="toolStart" onclick="setTool('start')">▶ Start</button>
+      <button class="mtb mtb-end" id="toolEnd" onclick="setTool('end')">■ End</button>
+      <button class="mtb mtb-wp" id="toolWP" onclick="setTool('waypoint')">+ WP</button>
+      <button class="mtb mtb-clr" onclick="clearAll()">✕ Clear</button>
+      <button class="mtb mtb-fly" id="toolFly" onclick="openFlightView()">🚁 Fly Route</button>
+    </div>
+    <div id="map"></div>
+
+    <!-- LIVE DRONE-CAM FEED (floating, draggable) -->
+    <div id="droneCam" class="drone-cam">
+      <div class="dc-head" id="dcHead">
+        <span class="dc-dot"></span>
+        <span class="dc-title">LIVE FEED — DRONE CAM</span>
+        <span class="dc-min" id="dcMin" onclick="toggleDroneCamMin()">–</span>
+        <span class="dc-close" onclick="closeFlightView()">×</span>
+      </div>
+      <div class="dc-body" id="dcBody">
+        <div id="streetviewPano" class="sv-pano"></div>
+        <div class="dc-hud">
+          <div class="dc-hud-row"><span>ALT</span><b id="hudAlt">—</b></div>
+          <div class="dc-hud-row"><span>HDG</span><b id="hudHdg">—</b></div>
+          <div class="dc-hud-row"><span>SPD</span><b id="hudSpd">—</b></div>
+          <div class="dc-hud-row"><span>WP</span><b id="hudWp">—</b></div>
+          <div class="dc-hud-row"><span>DIST</span><b id="hudDist">—</b></div>
+        </div>
+        <div class="dc-controls">
+          <button class="dc-btn" id="dcPlay" onclick="toggleFlight()">▶</button>
+          <input type="range" id="dcScrub" min="0" max="1000" value="0" oninput="scrubFlight(this.value)">
+          <select id="dcSpeed" onchange="setFlightSpeed(this.value)">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+          </select>
+        </div>
+        <div class="dc-status" id="dcStatus">Set a route, then click "Fly Route".</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANEL -->
+  <div class="panel-col">
+
+    <!-- ═══ WAYPOINTS TAB ═══ -->
+    <div class="tab-panel visible" id="panelWP">
+
+      <div class="card">
+        <div class="card-head">Locations</div>
+        <div class="coord-grid">
+          <div class="coord-box">
+            <label><span class="dot dot-s"></span>Start</label>
+            <input class="inp" type="text" id="startLat" placeholder="Latitude" oninput="manualCoordUpdate()">
+            <input class="inp" type="text" id="startLon" placeholder="Longitude" oninput="manualCoordUpdate()">
+          </div>
+          <div class="coord-box">
+            <label><span class="dot dot-e"></span>End</label>
+            <input class="inp" type="text" id="endLat" placeholder="Latitude" oninput="manualCoordUpdate()">
+            <input class="inp" type="text" id="endLon" placeholder="Longitude" oninput="manualCoordUpdate()">
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Intermediate Waypoints</div>
+        <div class="manual-wp-list" id="manualWPList"></div>
+        <div style="font-size:10px;color:var(--muted);">Click map with "+ WP" tool to add via-points</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Route Simplification Tolerance</div>
+        <div class="slider-row">
+          <span class="slider-label">Min Waypoints (ε)</span>
+          <input type="range" id="tol" min="1" max="50" value="10" oninput="tolUpdate()">
+          <span class="slider-val" id="tolVal">10 m</span>
+        </div>
+        <div style="font-size:9px;color:var(--muted);">Lower = more waypoints, stays closer to road. Higher = fewer waypoints.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Mission Altitude</div>
+        <div class="alt-grid">
+          <div class="alt-box">
+            <label>Altitude (m)</label>
+            <div class="alt-row">
+              <input class="num-inp" type="number" id="wpAlt" value="50" min="1" max="500" step="1">
+              <span class="alt-unit">m AGL</span>
+            </div>
+          </div>
+          <div class="alt-box">
+            <label>Speed</label>
+            <div class="alt-row">
+              <input class="num-inp" type="number" id="wpSpeed" value="5" min="1" max="30" step="0.5">
+              <span class="alt-unit">m/s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Generate</div>
+        <div class="btn-row" style="margin-bottom:10px;">
+          <button class="btn btn-primary" id="fetchBtn" onclick="fetchRoute()">Road Route</button>
+          <button class="btn btn-warn" id="directBtn" onclick="buildDirect()">Direct Line</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-success" id="dlBtn" onclick="downloadKML()" style="display:none;">↓ Download KML</button>
+        </div>
+      </div>
+
+      <div class="status-bar" id="status"></div>
+
+      <div class="stats-grid" id="stats">
+        <div class="stat-card"><div class="stat-label">WP Count</div><div class="stat-value" id="wpCount">—</div></div>
+        <div class="stat-card"><div class="stat-label">Distance</div><div class="stat-value" id="distVal">—</div></div>
+        <div class="stat-card"><div class="stat-label">Est Time</div><div class="stat-value" id="durVal">—</div></div>
+        <div class="stat-card"><div class="stat-label">Raw Pts</div><div class="stat-value" id="rawCount">—</div></div>
+      </div>
+
+      <div class="wp-list" id="wpTable">
+        <table>
+          <thead><tr><th>#</th><th>Latitude</th><th>Longitude</th><th>Alt(m)</th><th>Spd</th></tr></thead>
+          <tbody id="wpBody"></tbody>
+        </table>
+      </div>
+
+    </div><!-- end panelWP -->
+
+    <!-- ═══ GEOFENCE TAB ═══ -->
+    <div class="tab-panel" id="panelFence">
+
+      <div class="card">
+        <div class="card-head">Road Corridor Tolerance</div>
+        <div class="tol-dual">
+          <div class="tol-side">
+            <label>◀ Left Buffer</label>
+            <div class="slider-row">
+              <input type="range" id="tolLeft" min="2" max="100" value="20" oninput="bufUpdate()">
+              <span class="slider-val" id="tolLeftVal">20 m</span>
+            </div>
+          </div>
+          <div class="tol-side">
+            <label>Right Buffer ▶</label>
+            <div class="slider-row">
+              <input type="range" id="tolRight" min="2" max="100" value="20" oninput="bufUpdate()">
+              <span class="slider-val" id="tolRightVal">20 m</span>
+            </div>
+          </div>
+        </div>
+        <!-- Visual buffer indicator -->
+        <div class="buf-viz" id="bufViz">
+          <div class="buf-road" id="bufRoad"></div>
+          <span class="buf-l-label" id="bufLL">20m</span>
+          <span class="buf-label">ROAD</span>
+          <span class="buf-r-label" id="bufRL">20m</span>
+        </div>
+        <div style="font-size:9px;color:var(--muted);">Also used for KML corridor overlay. Generate route first.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">3D Altitude Envelope</div>
+        <div class="alt-grid">
+          <div class="alt-box">
+            <label>Floor (min)</label>
+            <div class="alt-row">
+              <input class="num-inp" type="number" id="fenceFloor" value="0" min="0" max="500">
+              <span class="alt-unit">m AGL</span>
+            </div>
+          </div>
+          <div class="alt-box">
+            <label>Ceiling (max)</label>
+            <div class="alt-row">
+              <input class="num-inp" type="number" id="fenceCeil" value="120" min="1" max="1000">
+              <span class="alt-unit">m AGL</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Geofence Preview</div>
+        <div class="fence-preview" id="fencePreview">
+          Generate a route in the Waypoints tab first, then come here to create the 3D geofence corridor.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Output</div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button class="btn btn-fence" id="genFenceBtn" onclick="generateFence()">Build 3D Fence</button>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-shp" id="dlShpBtn" onclick="downloadShapefile()" style="display:none;">↓ Download Shapefile (.zip)</button>
+          <button class="btn btn-warn" id="dlFenceKmlBtn" onclick="downloadFenceKML()" style="display:none;">↓ KML Fence</button>
+        </div>
+      </div>
+
+      <div class="status-bar" id="statusFence"></div>
+
+      <div class="stats-grid" id="statsFence" style="grid-template-columns:repeat(3,1fr);">
+        <div class="stat-card"><div class="stat-label">Segments</div><div class="stat-value" id="fSegs">—</div></div>
+        <div class="stat-card"><div class="stat-label">Vertices</div><div class="stat-value" id="fVerts">—</div></div>
+        <div class="stat-card"><div class="stat-label">Volume</div><div class="stat-value" id="fVol">—</div></div>
+      </div>
+
+    </div><!-- end panelFence -->
+
+    <!-- ═══ 3D FLIGHT VIEW TAB ═══ -->
+    <div class="tab-panel" id="panelFly">
+
+      <div class="card">
+        <div class="card-head">Google Maps API Key</div>
+        <input class="inp" type="text" id="gmapsKey" placeholder="Paste your Google Maps JavaScript API key here">
+        <div style="font-size:9px;color:var(--muted);margin-top:6px;line-height:1.6;">
+          Needs the <b>Maps JavaScript API</b> + <b>Street View Static API</b> enabled on a Google Cloud project (free tier covers normal use). Key is only used in your browser, never sent anywhere else. <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" style="color:var(--accent);">Get a key →</a>
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          <button class="btn btn-primary" onclick="saveGmapsKey()">Save Key</button>
+        </div>
+        <div class="status-bar" id="gmapsKeyStatus"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Flight Path Source</div>
+        <div class="fence-preview" id="flyRouteSummary">
+          No route yet. Build one in the Waypoints tab, then return here.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">Camera</div>
+        <div class="slider-row">
+          <span class="slider-label">Sim. altitude</span>
+          <input type="range" id="flyAlt" min="10" max="300" value="60" oninput="flyAltUpdate()">
+          <span class="slider-val" id="flyAltVal">60 m</span>
+        </div>
+        <div style="font-size:9px;color:var(--muted);">
+          Street View imagery is ground-level — this only affects the simulated HUD altitude readout, camera pitch and zoom, not real elevation.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">3D Flythrough</div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="flyBtn" onclick="openFlightView()">🚁 Start 3D Flight</button>
+        </div>
+        <div style="font-size:9px;color:var(--muted);margin-top:8px;line-height:1.6;">
+          Snaps every point on your route to the nearest available Google Street View panorama, then flies the camera along the path, panel by panel, matching the route's heading. Coverage gaps (rural roads, fields, private land) are skipped to the next available panorama — a small gap marker will show on the timeline.
+        </div>
+      </div>
+
+      <div class="status-bar" id="statusFly"></div>
+
+    </div><!-- end panelFly -->
+
+  </div><!-- end panel-col -->
+</div><!-- end app -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let map, startMarker=null, endMarker=null;
+let waypointMarkers=[], manualWaypoints=[];
+let routePolyline=null, previewLine=null;
+let corridorLayer=null;
+let simplifiedPts=[], allRawPts=[];
+let rawDist=0, rawDur=0, rawPtCount=0;
+let currentTool='start';
+let fenceData=null; // {rings, floor, ceil}
+
+/* ═══════════════════════════════════════════
+   ICONS
+═══════════════════════════════════════════ */
+const startIcon = L.divIcon({
+  className:'',
+  html:'<div style="width:18px;height:18px;background:#00d68f;border:2.5px solid #fff;border-radius:50%;box-shadow:0 2px 10px rgba(0,214,143,0.6);"></div>',
+  iconSize:[18,18],iconAnchor:[9,9]
+});
+const endIcon = L.divIcon({
+  className:'',
+  html:'<div style="width:18px;height:18px;background:#ff3b5c;border:2.5px solid #fff;border-radius:50%;box-shadow:0 2px 10px rgba(255,59,92,0.6);"></div>',
+  iconSize:[18,18],iconAnchor:[9,9]
+});
+function wpIcon(n){
+  return L.divIcon({
+    className:'',
+    html:'<div style="width:22px;height:22px;background:#00e5ff;border:2px solid #000;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#000;font-size:9px;font-weight:700;font-family:JetBrains Mono,monospace;">'+n+'</div>',
+    iconSize:[22,22],iconAnchor:[11,11]
+  });
+}
+
+/* ═══════════════════════════════════════════
+   MAP INIT
+═══════════════════════════════════════════ */
+function initMap(){
+  map = L.map('map',{zoomControl:true}).setView([10.8,78.7],8);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  map.on('click',onMapClick);
+  setTool('start');
+}
+
+/* ═══════════════════════════════════════════
+   TAB SWITCH
+═══════════════════════════════════════════ */
+function switchTab(t){
+  document.getElementById('panelWP').classList.toggle('visible',t==='wp');
+  document.getElementById('panelFence').classList.toggle('visible',t==='fence');
+  document.getElementById('panelFly').classList.toggle('visible',t==='fly');
+  document.getElementById('tabWP').classList.toggle('active',t==='wp');
+  document.getElementById('tabFence').classList.toggle('active',t==='fence');
+  document.getElementById('tabFly').classList.toggle('active',t==='fly');
+  if(t==='fence') updateFencePreview();
+  if(t==='fly') updateFlyRouteSummary();
+}
+
+/* ═══════════════════════════════════════════
+   TOOLS
+═══════════════════════════════════════════ */
+function setTool(t){
+  currentTool=t;
+  ['start','end','wp'].forEach(function(x){
+    const id=x==='start'?'toolStart':x==='end'?'toolEnd':'toolWP';
+    document.getElementById(id).classList.toggle('active',
+      (x==='start'&&t==='start')||(x==='end'&&t==='end')||(x==='wp'&&t==='waypoint'));
+  });
+  map.getContainer().style.cursor=(t==='waypoint'?'copy':'crosshair');
+}
+
+function onMapClick(e){
+  const {lat,lng}=e.latlng;
+  if(currentTool==='start') setStart(lat,lng);
+  else if(currentTool==='end') setEnd(lat,lng);
+  else if(currentTool==='waypoint') addWaypoint(lat,lng);
+}
+
+/* ═══════════════════════════════════════════
+   MARKERS
+═══════════════════════════════════════════ */
+function setStart(lat,lon){
+  document.getElementById('startLat').value=lat.toFixed(6);
+  document.getElementById('startLon').value=lon.toFixed(6);
+  if(startMarker) map.removeLayer(startMarker);
+  startMarker=L.marker([lat,lon],{icon:startIcon,draggable:true}).addTo(map);
+  startMarker.bindTooltip('<b>Start</b>',{permanent:false});
+  startMarker.on('dragend',function(){
+    const p=startMarker.getLatLng();
+    document.getElementById('startLat').value=p.lat.toFixed(6);
+    document.getElementById('startLon').value=p.lng.toFixed(6);
+    updatePreviewLine();
+  });
+  updatePreviewLine();
+}
+
+function setEnd(lat,lon){
+  document.getElementById('endLat').value=lat.toFixed(6);
+  document.getElementById('endLon').value=lon.toFixed(6);
+  if(endMarker) map.removeLayer(endMarker);
+  endMarker=L.marker([lat,lon],{icon:endIcon,draggable:true}).addTo(map);
+  endMarker.bindTooltip('<b>End</b>',{permanent:false});
+  endMarker.on('dragend',function(){
+    const p=endMarker.getLatLng();
+    document.getElementById('endLat').value=p.lat.toFixed(6);
+    document.getElementById('endLon').value=p.lng.toFixed(6);
+    updatePreviewLine();
+  });
+  updatePreviewLine();
+}
+
+function addWaypoint(lat,lon){
+  const idx=manualWaypoints.length;
+  manualWaypoints.push([lat,lon]);
+  const m=L.marker([lat,lon],{icon:wpIcon(idx+1),draggable:true}).addTo(map);
+  m.bindTooltip('WP '+(idx+1));
+  m.on('dragend',function(){
+    const pos=m.getLatLng();
+    const mi=waypointMarkers.indexOf(m);
+    if(mi>=0){manualWaypoints[mi]=[pos.lat,pos.lng];renderManualWPList();updatePreviewLine();}
+  });
+  waypointMarkers.push(m);
+  renderManualWPList();
+  updatePreviewLine();
+}
+
+function removeWaypoint(idx){
+  map.removeLayer(waypointMarkers[idx]);
+  waypointMarkers.splice(idx,1);
+  manualWaypoints.splice(idx,1);
+  waypointMarkers.forEach(function(m,i){m.setIcon(wpIcon(i+1));m.setTooltipContent('WP '+(i+1));});
+  renderManualWPList();
+  updatePreviewLine();
+}
+
+function renderManualWPList(){
+  const c=document.getElementById('manualWPList');
+  if(!manualWaypoints.length){c.innerHTML='';return;}
+  c.innerHTML=manualWaypoints.map(function(wp,i){
+    return '<div class="mwp-item">'+
+      '<span class="mwp-num">'+(i+1)+'</span>'+
+      '<span class="mwp-coord">'+wp[0].toFixed(6)+', '+wp[1].toFixed(6)+'</span>'+
+      '<button class="mwp-del" onclick="removeWaypoint('+i+')">&times;</button>'+
+      '</div>';
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════
+   PREVIEW LINE
+═══════════════════════════════════════════ */
+function updatePreviewLine(){
+  if(previewLine){map.removeLayer(previewLine);previewLine=null;}
+  const pts=[];
+  const s=getStart(); if(s) pts.push(s);
+  manualWaypoints.forEach(function(wp){pts.push(wp);});
+  const e=getEnd(); if(e) pts.push(e);
+  if(pts.length>=2){
+    previewLine=L.polyline(pts,{color:'#00e5ff',weight:2,opacity:0.3,dashArray:'6,6'}).addTo(map);
+  }
+}
+
+function manualCoordUpdate(){
+  const s=getStart();
+  if(s){
+    if(startMarker) map.removeLayer(startMarker);
+    startMarker=L.marker(s,{icon:startIcon,draggable:true}).addTo(map);
+    startMarker.on('dragend',function(){
+      const p=startMarker.getLatLng();
+      document.getElementById('startLat').value=p.lat.toFixed(6);
+      document.getElementById('startLon').value=p.lng.toFixed(6);
+      updatePreviewLine();
+    });
+  }
+  const e=getEnd();
+  if(e){
+    if(endMarker) map.removeLayer(endMarker);
+    endMarker=L.marker(e,{icon:endIcon,draggable:true}).addTo(map);
+    endMarker.on('dragend',function(){
+      const p=endMarker.getLatLng();
+      document.getElementById('endLat').value=p.lat.toFixed(6);
+      document.getElementById('endLon').value=p.lng.toFixed(6);
+      updatePreviewLine();
+    });
+  }
+  updatePreviewLine();
+}
+
+/* ═══════════════════════════════════════════
+   COORD HELPERS
+═══════════════════════════════════════════ */
+function getStart(){
+  const lat=parseFloat(document.getElementById('startLat').value);
+  const lon=parseFloat(document.getElementById('startLon').value);
+  return (isNaN(lat)||isNaN(lon))?null:[lat,lon];
+}
+function getEnd(){
+  const lat=parseFloat(document.getElementById('endLat').value);
+  const lon=parseFloat(document.getElementById('endLon').value);
+  return (isNaN(lat)||isNaN(lon))?null:[lat,lon];
+}
+
+/* ═══════════════════════════════════════════
+   CLEAR
+═══════════════════════════════════════════ */
+function clearAll(){
+  if(startMarker){map.removeLayer(startMarker);startMarker=null;}
+  if(endMarker){map.removeLayer(endMarker);endMarker=null;}
+  waypointMarkers.forEach(function(m){map.removeLayer(m);});
+  waypointMarkers=[];manualWaypoints=[];
+  if(routePolyline){map.removeLayer(routePolyline);routePolyline=null;}
+  if(previewLine){map.removeLayer(previewLine);previewLine=null;}
+  if(corridorLayer){map.removeLayer(corridorLayer);corridorLayer=null;}
+  ['startLat','startLon','endLat','endLon'].forEach(function(id){document.getElementById(id).value='';});
+  simplifiedPts=[];allRawPts=[];rawDist=rawDur=rawPtCount=0;
+  document.getElementById('stats').style.display='none';
+  document.getElementById('wpTable').style.display='none';
+  document.getElementById('dlBtn').style.display='none';
+  document.getElementById('manualWPList').innerHTML='';
+  document.getElementById('status').textContent='';
+  document.getElementById('fencePreview').innerHTML='Generate a route in the Waypoints tab first.';
+  document.getElementById('dlShpBtn').style.display='none';
+  document.getElementById('dlFenceKmlBtn').style.display='none';
+  document.getElementById('statsFence').style.display='none';
+  fenceData=null;
+  closeFlightView();
+  flightTimeline=[];flightTotalDist=0;flightIdx=0;
+  updateFlyRouteSummary();
+  setTool('start');
+}
+
+/* ═══════════════════════════════════════════
+   STATUS
+═══════════════════════════════════════════ */
+function setStatus(msg,color){
+  const el=document.getElementById('status');
+  el.textContent=msg; el.style.color=color||'#555570';
+}
+function setStatusFence(msg,color){
+  const el=document.getElementById('statusFence');
+  el.textContent=msg; el.style.color=color||'#555570';
+}
+
+/* ═══════════════════════════════════════════
+   DOUGLAS-PEUCKER
+═══════════════════════════════════════════ */
+function douglasPeucker(pts,eps){
+  if(pts.length<3) return pts.slice();
+  let mx=0,idx=0;
+  const end=pts.length-1;
+  for(let i=1;i<end;i++){
+    const d=perpDist(pts[i],pts[0],pts[end]);
+    if(d>mx){mx=d;idx=i;}
+  }
+  if(mx>eps){
+    const r1=douglasPeucker(pts.slice(0,idx+1),eps);
+    const r2=douglasPeucker(pts.slice(idx),eps);
+    return r1.slice(0,-1).concat(r2);
+  }
+  return [pts[0],pts[end]];
+}
+function perpDist(p,p1,p2){
+  const R=6371000,toR=function(d){return d*Math.PI/180;};
+  const x=(p[1]-p1[1])*Math.cos(toR((p1[0]+p2[0])/2));
+  const y=p[0]-p1[0];
+  const dx=(p2[1]-p1[1])*Math.cos(toR((p1[0]+p2[0])/2));
+  const dy=p2[0]-p1[0];
+  const len2=dx*dx+dy*dy;
+  if(len2===0) return Math.sqrt(x*x+y*y)*R*Math.PI/180;
+  const t=Math.max(0,Math.min(1,(x*dx+y*dy)/len2));
+  return Math.sqrt((x-t*dx)**2+(y-t*dy)**2)*R*Math.PI/180;
+}
+function haversine(lat1,lon1,lat2,lon2){
+  const R=6371000,toR=function(d){return d*Math.PI/180;};
+  const dLat=toR(lat2-lat1),dLon=toR(lon2-lon1);
+  const a=Math.sin(dLat/2)**2+Math.cos(toR(lat1))*Math.cos(toR(lat2))*Math.sin(dLon/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function ensureEnd(arr,ref){
+  const last=arr[arr.length-1];
+  if(Math.abs(last[0]-ref[0])>1e-5||Math.abs(last[1]-ref[1])>1e-5) arr.push([ref[0],ref[1]]);
+}
+
+/* ═══════════════════════════════════════════
+   TOLERANCE SLIDER
+═══════════════════════════════════════════ */
+function tolUpdate(){
+  const v=document.getElementById('tol').value;
+  document.getElementById('tolVal').textContent=v+' m';
+  if(allRawPts.length>0){
+    const s=getStart(),e=getEnd();
+    simplifiedPts=douglasPeucker(allRawPts,parseFloat(v));
+    if(s&&Math.abs(simplifiedPts[0][0]-s[0])>1e-4) simplifiedPts[0]=[s[0],s[1]];
+    if(e) ensureEnd(simplifiedPts,e);
+    renderResults('road');
+    drawRoute();
+  }
+}
+
+/* ═══════════════════════════════════════════
+   BUFFER UPDATE
+═══════════════════════════════════════════ */
+function bufUpdate(){
+  const L2=parseInt(document.getElementById('tolLeft').value);
+  const R2=parseInt(document.getElementById('tolRight').value);
+  document.getElementById('tolLeftVal').textContent=L2+' m';
+  document.getElementById('tolRightVal').textContent=R2+' m';
+  document.getElementById('bufLL').textContent=L2+'m';
+  document.getElementById('bufRL').textContent=R2+'m';
+  const total=L2+R2;
+  const leftPct=(L2/total*100).toFixed(1);
+  const roadW=Math.max(20,Math.min(60,30/(L2+R2)*100))+'%';
+  const road=document.getElementById('bufRoad');
+  road.style.width=roadW;
+  road.style.left=leftPct+'%';
+  road.style.transform='translateX(-'+leftPct+'%)';
+  if(simplifiedPts.length>1) drawCorridor();
+}
+
+/* ═══════════════════════════════════════════
+   FETCH ROAD ROUTE
+═══════════════════════════════════════════ */
+async function fetchRoute(){
+  const s=getStart(),e=getEnd();
+  if(!s){setStatus('Set a start point.','#ff3b5c');return;}
+  if(!e){setStatus('Set an end point.','#ff3b5c');return;}
+  const btn=document.getElementById('fetchBtn');
+  btn.disabled=true;
+  setStatus('Fetching road route from OSRM...');
+  document.getElementById('stats').style.display='none';
+  document.getElementById('wpTable').style.display='none';
+  document.getElementById('dlBtn').style.display='none';
+
+  let via=s[1]+','+s[0];
+  manualWaypoints.forEach(function(wp){via+=';'+wp[1]+','+wp[0];});
+  via+=';'+e[1]+','+e[0];
+
+  const url='https://router.project-osrm.org/route/v1/driving/'+via+'?overview=full&geometries=geojson';
+  try{
+    const res=await fetch(url);
+    if(!res.ok) throw new Error('OSRM '+res.status);
+    const data=await res.json();
+    if(data.code!=='Ok') throw new Error('Route not found: '+data.code);
+    const coords=data.routes[0].geometry.coordinates;
+    rawPtCount=coords.length;rawDist=data.routes[0].distance;rawDur=data.routes[0].duration;
+    allRawPts=coords.map(function(c){return[c[1],c[0]];});
+    const tol=parseFloat(document.getElementById('tol').value);
+    simplifiedPts=douglasPeucker(allRawPts,tol);
+    if(Math.abs(simplifiedPts[0][0]-s[0])>1e-4) simplifiedPts[0]=[s[0],s[1]];
+    ensureEnd(simplifiedPts,e);
+    renderResults('road');drawRoute();
+    btn.disabled=false;
+  }catch(err){setStatus('Error: '+err.message,'#ff3b5c');btn.disabled=false;}
+}
+
+/* ═══════════════════════════════════════════
+   DIRECT ROUTE
+═══════════════════════════════════════════ */
+function buildDirect(){
+  const s=getStart(),e=getEnd();
+  if(!s){setStatus('Set a start point.','#ff3b5c');return;}
+  if(!e){setStatus('Set an end point.','#ff3b5c');return;}
+  simplifiedPts=[[s[0],s[1]]];
+  manualWaypoints.forEach(function(wp){simplifiedPts.push([wp[0],wp[1]]);});
+  simplifiedPts.push([e[0],e[1]]);
+  rawPtCount=simplifiedPts.length;
+  let d=0;
+  for(let i=1;i<simplifiedPts.length;i++) d+=haversine(simplifiedPts[i-1][0],simplifiedPts[i-1][1],simplifiedPts[i][0],simplifiedPts[i][1]);
+  rawDist=d;rawDur=d/13.89;allRawPts=[];
+  renderResults('direct');drawRoute();
+}
+
+/* ═══════════════════════════════════════════
+   DRAW ROUTE + CORRIDOR
+═══════════════════════════════════════════ */
+function drawRoute(){
+  if(routePolyline){map.removeLayer(routePolyline);routePolyline=null;}
+  if(previewLine){map.removeLayer(previewLine);previewLine=null;}
+  if(simplifiedPts.length>=2){
+    routePolyline=L.polyline(simplifiedPts,{color:'#00e5ff',weight:4,opacity:0.95}).addTo(map);
+    map.fitBounds(routePolyline.getBounds(),{padding:[40,40]});
+    drawCorridor();
+  }
+  updateFlyRouteSummary();
+}
+
+function drawCorridor(){
+  if(corridorLayer){map.removeLayer(corridorLayer);corridorLayer=null;}
+  if(simplifiedPts.length<2) return;
+  const lBuf=parseInt(document.getElementById('tolLeft').value);
+  const rBuf=parseInt(document.getElementById('tolRight').value);
+  const poly=buildCorridorPolygon(simplifiedPts,lBuf,rBuf);
+  corridorLayer=L.polygon(poly,{color:'#ff3b5c',fillColor:'#ff3b5c',fillOpacity:0.07,weight:1.5,opacity:0.5,dashArray:'4,4'}).addTo(map);
+}
+
+/* ═══════════════════════════════════════════
+   RENDER RESULTS TABLE
+═══════════════════════════════════════════ */
+function renderResults(mode){
+  const alt=parseInt(document.getElementById('wpAlt').value)||50;
+  const spd=parseFloat(document.getElementById('wpSpeed').value)||5;
+  document.getElementById('wpCount').textContent=simplifiedPts.length;
+  document.getElementById('rawCount').textContent=rawPtCount;
+  document.getElementById('distVal').textContent=(rawDist/1000).toFixed(1)+' km';
+  document.getElementById('durVal').textContent=Math.round(rawDur/60)+' min';
+  document.getElementById('stats').style.display='grid';
+  const tbody=document.getElementById('wpBody');
+  tbody.innerHTML=simplifiedPts.map(function(p,i){
+    const ep=i===0||i===simplifiedPts.length-1;
+    return '<tr class="'+(ep?'row-ep':'')+'">'+'<td style="color:#555;">'+(i+1)+'</td>'+'<td>'+p[0].toFixed(6)+'</td>'+'<td>'+p[1].toFixed(6)+'</td>'+'<td>'+alt+'</td>'+'<td>'+spd+'</td>'+'</tr>';
+  }).join('');
+  document.getElementById('wpTable').style.display='block';
+  document.getElementById('dlBtn').style.display='inline-block';
+  if(mode==='road') setStatus(simplifiedPts.length+' waypoints from '+rawPtCount+' raw pts (ε='+document.getElementById('tol').value+'m)','#00d68f');
+  else setStatus(simplifiedPts.length+' direct waypoints | '+(rawDist/1000).toFixed(1)+' km','#ff9d00');
+}
+
+/* ═══════════════════════════════════════════
+   CORRIDOR POLYGON MATH
+═══════════════════════════════════════════ */
+function bearingBetween(p1,p2){
+  const toR=function(d){return d*Math.PI/180;};
+  const dLon=toR(p2[1]-p1[1]);
+  const lat1=toR(p1[0]),lat2=toR(p2[0]);
+  const y=Math.sin(dLon)*Math.cos(lat2);
+  const x=Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dLon);
+  return Math.atan2(y,x);
+}
+
+function offsetPoint(lat,lon,bearingRad,distMeters){
+  const R=6371000;
+  const d=distMeters/R;
+  const lat1=lat*Math.PI/180,lon1=lon*Math.PI/180;
+  const lat2=Math.asin(Math.sin(lat1)*Math.cos(d)+Math.cos(lat1)*Math.sin(d)*Math.cos(bearingRad));
+  const lon2=lon1+Math.atan2(Math.sin(bearingRad)*Math.sin(d)*Math.cos(lat1),Math.cos(d)-Math.sin(lat1)*Math.sin(lat2));
+  return [lat2*180/Math.PI,lon2*180/Math.PI];
+}
+
+function buildCorridorPolygon(pts,leftM,rightM){
+  const left=[],right=[];
+  for(let i=0;i<pts.length;i++){
+    let brg;
+    if(i<pts.length-1) brg=bearingBetween(pts[i],pts[i+1]);
+    else brg=bearingBetween(pts[i-1],pts[i]);
+    const perpL=brg-Math.PI/2;
+    const perpR=brg+Math.PI/2;
+    left.push(offsetPoint(pts[i][0],pts[i][1],perpL,leftM));
+    right.push(offsetPoint(pts[i][0],pts[i][1],perpR,rightM));
+  }
+  // polygon: left forward + right backward
+  return left.concat(right.slice().reverse());
+}
+
+/* ═══════════════════════════════════════════
+   FENCE PREVIEW UPDATE
+═══════════════════════════════════════════ */
+function updateFencePreview(){
+  const el=document.getElementById('fencePreview');
+  if(simplifiedPts.length<2){
+    el.innerHTML='Generate a route in the Waypoints tab first.';
+    return;
+  }
+  const lBuf=parseInt(document.getElementById('tolLeft').value);
+  const rBuf=parseInt(document.getElementById('tolRight').value);
+  const floor=parseInt(document.getElementById('fenceFloor').value)||0;
+  const ceil=parseInt(document.getElementById('fenceCeil').value)||120;
+  const segs=simplifiedPts.length-1;
+  const verts=(simplifiedPts.length)*2;
+  el.innerHTML=
+    '<span class="ok">✓ Route loaded: '+simplifiedPts.length+' waypoints, '+segs+' segments</span><br>'+
+    '◀ Left buffer: '+lBuf+' m &nbsp;|&nbsp; Right buffer: '+rBuf+' m ▶<br>'+
+    '⬇ Floor: '+floor+' m AGL &nbsp;|&nbsp; ⬆ Ceiling: '+ceil+' m AGL<br>'+
+    'Height envelope: '+(ceil-floor)+' m<br>'+
+    'Polygon vertices: '+verts+' ('+segs+' segments)<br>'+
+    '<span style="color:#ff9d00;">Ready — click "Build 3D Fence"</span>';
+}
+
+/* ═══════════════════════════════════════════
+   GENERATE GEOFENCE
+═══════════════════════════════════════════ */
+function generateFence(){
+  if(simplifiedPts.length<2){
+    setStatusFence('No route. Generate a route in Waypoints tab first.','#ff3b5c');
+    return;
+  }
+  const lBuf=parseInt(document.getElementById('tolLeft').value);
+  const rBuf=parseInt(document.getElementById('tolRight').value);
+  const floor=parseFloat(document.getElementById('fenceFloor').value)||0;
+  const ceil=parseFloat(document.getElementById('fenceCeil').value)||120;
+
+  const poly=buildCorridorPolygon(simplifiedPts,lBuf,rBuf);
+  fenceData={ring:poly,floor:floor,ceil:ceil,lBuf:lBuf,rBuf:rBuf};
+
+  const segs=simplifiedPts.length-1;
+  const verts=poly.length;
+  const approxDist=rawDist||simplifiedPts.reduce(function(acc,p,i){
+    return i===0?0:acc+haversine(simplifiedPts[i-1][0],simplifiedPts[i-1][1],p[0],p[1]);
+  },0);
+  const vol=(approxDist*(lBuf+rBuf)*(ceil-floor)/1e6).toFixed(2);
+
+  document.getElementById('fSegs').textContent=segs;
+  document.getElementById('fVerts').textContent=verts;
+  document.getElementById('fVol').textContent=vol+'M m³';
+  document.getElementById('statsFence').style.display='grid';
+  document.getElementById('dlShpBtn').style.display='inline-block';
+  document.getElementById('dlFenceKmlBtn').style.display='inline-block';
+
+  setStatusFence('3D geofence built: '+verts+' vertices, '+segs+' segments, '+(ceil-floor)+'m height.','#00d68f');
+
+  document.getElementById('fencePreview').innerHTML=
+    '<span class="ok">✓ 3D Geofence ready!</span><br>'+
+    'Corridor: L='+lBuf+'m / R='+rBuf+'m<br>'+
+    'Altitude: '+floor+' – '+ceil+' m AGL<br>'+
+    'Envelope: '+(ceil-floor)+' m<br>'+
+    'Polygon pts: '+verts+'<br>'+
+    '<span class="ok">Download as Shapefile .zip or KML below.</span>';
+}
+
+/* ═══════════════════════════════════════════
+   DOWNLOAD KML (WAYPOINTS)
+═══════════════════════════════════════════ */
+function downloadKML(){
+  const alt=parseInt(document.getElementById('wpAlt').value)||50;
+  const spd=parseFloat(document.getElementById('wpSpeed').value)||5;
+  const wps=simplifiedPts;
+  const coordStr=wps.map(function(p){return p[1].toFixed(7)+','+p[0].toFixed(7)+','+alt;}).join('\n              ');
+  const placemarks=wps.map(function(p,i){
+    const isS=i===0,isE=i===wps.length-1;
+    const name=isS?'Home':isE?'End':'WP'+i;
+    const sref=isS?'#styleStart':isE?'#styleEnd':'#styleWP';
+    return '  <Placemark>\n    <name>'+name+'</name>\n    <styleUrl>'+sref+'</styleUrl>\n'+
+      '    <ExtendedData><Data name="speed"><value>'+spd+'</value></Data></ExtendedData>\n'+
+      '    <Point><coordinates>'+p[1].toFixed(7)+','+p[0].toFixed(7)+','+alt+'</coordinates></Point>\n  </Placemark>';
+  }).join('\n');
+
+  const kml='<?xml version="1.0" encoding="UTF-8"?>\n'+
+    '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">\n'+
+    '<Document>\n'+
+    '  <name>Mission Route — '+wps.length+' WP</name>\n'+
+    '  <description>Distance: '+(rawDist/1000).toFixed(2)+' km | Alt: '+alt+' m | Speed: '+spd+' m/s</description>\n\n'+
+    '  <Style id="routeStyle"><LineStyle><color>ff00e5ff</color><width>3</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>\n'+
+    '  <Style id="styleWP"><IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-circle-lv.png</href></Icon><scale>0.65</scale><color>ff00e5ff</color></IconStyle></Style>\n'+
+    '  <Style id="styleStart"><IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/paddle/go.png</href></Icon><scale>1.0</scale></IconStyle></Style>\n'+
+    '  <Style id="styleEnd"><IconStyle><Icon><href>http://maps.google.com/mapfiles/kml/paddle/stop.png</href></Icon><scale>1.0</scale></IconStyle></Style>\n\n'+
+    '  <Placemark>\n    <name>Route Path</name>\n    <styleUrl>#routeStyle</styleUrl>\n'+
+    '    <LineString>\n      <tessellate>1</tessellate>\n      <altitudeMode>relativeToGround</altitudeMode>\n'+
+    '      <coordinates>\n              '+coordStr+'\n      </coordinates>\n    </LineString>\n  </Placemark>\n\n'+
+    placemarks+'\n\n</Document>\n</kml>';
+
+  dlBlob(kml,'application/vnd.google-earth.kml+xml','mission_waypoints.kml');
+}
+
+/* ═══════════════════════════════════════════
+   DOWNLOAD FENCE KML
+═══════════════════════════════════════════ */
+function downloadFenceKML(){
+  if(!fenceData){setStatusFence('Build fence first.','#ff3b5c');return;}
+  const {ring,floor,ceil}=fenceData;
+
+  // bottom ring + top ring extruded polygon (KML Polygon per segment)
+  const bottomCoords=ring.map(function(p){return p[1].toFixed(7)+','+p[0].toFixed(7)+','+floor;}).join(' ');
+  const topCoords=ring.map(function(p){return p[1].toFixed(7)+','+p[0].toFixed(7)+','+ceil;}).join(' ');
+  const closeBot=ring[0][1].toFixed(7)+','+ring[0][0].toFixed(7)+','+floor;
+  const closeTop=ring[0][1].toFixed(7)+','+ring[0][0].toFixed(7)+','+ceil;
+
+  const kml='<?xml version="1.0" encoding="UTF-8"?>\n'+
+    '<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document>\n'+
+    '  <name>3D Geofence Corridor</name>\n'+
+    '  <Style id="fenceStyle"><LineStyle><color>7f00e5ff</color><width>2</width></LineStyle>'+
+    '<PolyStyle><color>3f00e5ff</color></PolyStyle></Style>\n\n'+
+    '  <!-- Bottom polygon -->\n'+
+    '  <Placemark><name>Fence Floor</name><styleUrl>#fenceStyle</styleUrl>\n'+
+    '  <Polygon><extrude>0</extrude><altitudeMode>relativeToGround</altitudeMode>\n'+
+    '  <outerBoundaryIs><LinearRing><coordinates>'+bottomCoords+' '+closeBot+'</coordinates></LinearRing></outerBoundaryIs>\n'+
+    '  </Polygon></Placemark>\n\n'+
+    '  <!-- Top polygon -->\n'+
+    '  <Placemark><name>Fence Ceiling</name><styleUrl>#fenceStyle</styleUrl>\n'+
+    '  <Polygon><extrude>0</extrude><altitudeMode>relativeToGround</altitudeMode>\n'+
+    '  <outerBoundaryIs><LinearRing><coordinates>'+topCoords+' '+closeTop+'</coordinates></LinearRing></outerBoundaryIs>\n'+
+    '  </Polygon></Placemark>\n\n'+
+    '</Document>\n</kml>';
+
+  dlBlob(kml,'application/vnd.google-earth.kml+xml','geofence_3d.kml');
+}
+
+/* ═══════════════════════════════════════════
+   DOWNLOAD SHAPEFILE (.zip)
+   Pure JS shapefile writer (DBF + SHP + SHX)
+═══════════════════════════════════════════ */
+function downloadShapefile(){
+  if(!fenceData){setStatusFence('Build fence first.','#ff3b5c');return;}
+  const {ring,floor,ceil,lBuf,rBuf}=fenceData;
+
+  // We'll write a PolygonZ shapefile
+  // Close ring
+  const pts=ring.slice();
+  if(pts[0][0]!==pts[pts.length-1][0]||pts[0][1]!==pts[pts.length-1][1]){
+    pts.push(pts[0].slice());
+  }
+  const n=pts.length;
+
+  // ── SHP ──
+  // File header: 100 bytes
+  // Record header: 8 bytes
+  // Shape type 15 (PolygonZ)
+  // Content: bbox(32) + numParts(4) + numPoints(4) + parts(4) + points(16*n) + Zrange(16) + Zarray(8*n) + Mrange(16) + Marray(8*n)
+
+  const contentLen=4+32+4+4+4+16*n+16+8*n+16+8*n; // bytes, excluding record header
+  const fileLen=100+8+contentLen; // total bytes
+
+  const shpBuf=new ArrayBuffer(fileLen);
+  const shpV=new DataView(shpBuf);
+  let off=0;
+
+  // File header
+  shpV.setInt32(0,9994,false); // file code big-endian
+  // unused (5 ints) = 0
+  shpV.setInt32(24,Math.ceil(fileLen/2),false); // file length in 16-bit words, big-endian
+  shpV.setInt32(28,1000,true);  // version little-endian
+  shpV.setInt32(32,15,true);    // shape type PolygonZ
+
+  // bounding box
+  const lons=pts.map(function(p){return p[1];});
+  const lats=pts.map(function(p){return p[0];});
+  const minX=Math.min.apply(null,lons),maxX=Math.max.apply(null,lons);
+  const minY=Math.min.apply(null,lats),maxY=Math.max.apply(null,lats);
+  shpV.setFloat64(36,minX,true);
+  shpV.setFloat64(44,minY,true);
+  shpV.setFloat64(52,maxX,true);
+  shpV.setFloat64(60,maxY,true);
+  // Z range
+  shpV.setFloat64(68,floor,true);
+  shpV.setFloat64(76,ceil,true);
+  // M range = 0
+  off=100;
+
+  // Record header
+  shpV.setInt32(off,1,false);  // record number (1-based) big-endian
+  shpV.setInt32(off+4,Math.ceil((contentLen)/2),false); // content length in 16-bit words
+  off+=8;
+
+  // Shape type
+  shpV.setInt32(off,15,true); off+=4;
+
+  // BBox
+  shpV.setFloat64(off,minX,true);off+=8;
+  shpV.setFloat64(off,minY,true);off+=8;
+  shpV.setFloat64(off,maxX,true);off+=8;
+  shpV.setFloat64(off,maxY,true);off+=8;
+
+  // numParts=1, numPoints=n
+  shpV.setInt32(off,1,true);off+=4;
+  shpV.setInt32(off,n,true);off+=4;
+  // parts array (one part, starting at index 0)
+  shpV.setInt32(off,0,true);off+=4;
+
+  // XY points
+  for(let i=0;i<n;i++){
+    shpV.setFloat64(off,pts[i][1],true);off+=8; // X=lon
+    shpV.setFloat64(off,pts[i][0],true);off+=8; // Y=lat
+  }
+
+  // Z range
+  shpV.setFloat64(off,floor,true);off+=8;
+  shpV.setFloat64(off,ceil,true);off+=8;
+  // Z values — alternate floor/ceil for 3D effect; all at ceiling (top face)
+  for(let i=0;i<n;i++){
+    shpV.setFloat64(off,ceil,true);off+=8;
+  }
+
+  // M range and values (0)
+  shpV.setFloat64(off,0,true);off+=8;
+  shpV.setFloat64(off,0,true);off+=8;
+  for(let i=0;i<n;i++){shpV.setFloat64(off,0,true);off+=8;}
+
+  // ── SHX ──
+  const shxBuf=new ArrayBuffer(100+8);
+  const shxV=new DataView(shxBuf);
+  shxV.setInt32(0,9994,false);
+  shxV.setInt32(24,Math.ceil((100+8)/2),false);
+  shxV.setInt32(28,1000,true);
+  shxV.setInt32(32,15,true);
+  shxV.setFloat64(36,minX,true);shxV.setFloat64(44,minY,true);
+  shxV.setFloat64(52,maxX,true);shxV.setFloat64(60,maxY,true);
+  shxV.setFloat64(68,floor,true);shxV.setFloat64(76,ceil,true);
+  // record: offset=50 (100/2), content length
+  shxV.setInt32(100,50,false);
+  shxV.setInt32(104,Math.ceil(contentLen/2),false);
+
+  // ── DBF ──
+  // Simple DBF with fields: FLOOR, CEIL, LBUF, RBUF
+  const fields=[
+    {name:'FLOOR',type:'N',len:10,dec:2},
+    {name:'CEIL',type:'N',len:10,dec:2},
+    {name:'LBUF_M',type:'N',len:10,dec:2},
+    {name:'RBUF_M',type:'N',len:10,dec:2},
+  ];
+  const recLen=1+fields.reduce(function(a,f){return a+f.len;},0);
+  const headerLen=32+32*fields.length+1;
+  const dbfBuf=new ArrayBuffer(headerLen+recLen);
+  const dbfV=new DataView(dbfBuf);
+  dbfV.setUint8(0,3); // version
+  const now=new Date();
+  dbfV.setUint8(1,now.getFullYear()-1900);
+  dbfV.setUint8(2,now.getMonth()+1);
+  dbfV.setUint8(3,now.getDate());
+  dbfV.setUint32(4,1,true); // num records
+  dbfV.setUint16(8,headerLen,true);
+  dbfV.setUint16(10,recLen,true);
+  let fOff=32;
+  fields.forEach(function(f){
+    for(let i=0;i<11;i++) dbfV.setUint8(fOff+i,i<f.name.length?f.name.charCodeAt(i):0);
+    dbfV.setUint8(fOff+11,f.type.charCodeAt(0));
+    dbfV.setUint8(fOff+16,f.len);
+    dbfV.setUint8(fOff+17,f.dec);
+    fOff+=32;
+  });
+  dbfV.setUint8(fOff,0x0D); // header terminator
+  // Record
+  let rOff=headerLen;
+  dbfV.setUint8(rOff,0x20);rOff++; // deletion flag (space=valid)
+  const vals=[floor,ceil,lBuf,rBuf];
+  fields.forEach(function(f,i){
+    const s=vals[i].toFixed(f.dec).padStart(f.len,' ');
+    for(let c=0;c<f.len;c++) dbfV.setUint8(rOff+c,s.charCodeAt(c));
+    rOff+=f.len;
+  });
+
+  // ── PRJ (WGS84) ──
+  const prj='GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]';
+
+  // ── ZIP ──
+  zipAndDownload([
+    {name:'geofence_3d.shp',buf:shpBuf},
+    {name:'geofence_3d.shx',buf:shxBuf},
+    {name:'geofence_3d.dbf',buf:dbfBuf},
+    {name:'geofence_3d.prj',buf:new TextEncoder().encode(prj).buffer}
+  ],'geofence_3d.zip');
+
+  setStatusFence('Shapefile package downloaded (SHP + SHX + DBF + PRJ).','#00d68f');
+}
+
+/* ═══════════════════════════════════════════
+   MINIMAL ZIP WRITER (no dependencies)
+═══════════════════════════════════════════ */
+function zipAndDownload(files,zipName){
+  const u8=function(buf){return new Uint8Array(buf);};
+  const enc=new TextEncoder();
+  const parts=[];
+  const centralDir=[];
+  let offset=0;
+
+  files.forEach(function(f){
+    const data=u8(f.buf);
+    const name=enc.encode(f.name);
+    const crc=crc32(data);
+    // Local file header
+    const lh=new Uint8Array(30+name.length);
+    const lhv=new DataView(lh.buffer);
+    lhv.setUint32(0,0x04034b50,true); // sig
+    lhv.setUint16(4,20,true);          // version needed
+    lhv.setUint16(6,0,true);           // flags
+    lhv.setUint16(8,0,true);           // compression (stored)
+    lhv.setUint16(10,0,true);          // mod time
+    lhv.setUint16(12,0,true);          // mod date
+    lhv.setUint32(14,crc>>>0,true);    // crc32
+    lhv.setUint32(18,data.length,true);// comp size
+    lhv.setUint32(22,data.length,true);// uncomp size
+    lhv.setUint16(26,name.length,true);
+    lhv.setUint16(28,0,true);
+    lh.set(name,30);
+
+    // Central directory entry
+    const cd=new Uint8Array(46+name.length);
+    const cdv=new DataView(cd.buffer);
+    cdv.setUint32(0,0x02014b50,true);
+    cdv.setUint16(4,20,true);
+    cdv.setUint16(6,20,true);
+    cdv.setUint16(8,0,true);
+    cdv.setUint16(10,0,true);
+    cdv.setUint16(12,0,true);
+    cdv.setUint16(14,0,true);
+    cdv.setUint32(16,crc>>>0,true);
+    cdv.setUint32(20,data.length,true);
+    cdv.setUint32(24,data.length,true);
+    cdv.setUint16(28,name.length,true);
+    cdv.setUint16(30,0,true);
+    cdv.setUint16(32,0,true);
+    cdv.setUint16(34,0,true);
+    cdv.setUint16(36,0,true);
+    cdv.setUint32(38,0,true);
+    cdv.setUint32(42,offset,true);
+    cd.set(name,46);
+
+    parts.push(lh,data);
+    centralDir.push(cd);
+    offset+=lh.length+data.length;
+  });
+
+  const cdOffset=offset;
+  const cdSize=centralDir.reduce(function(a,c){return a+c.length;},0);
+
+  // End of central dir
+  const eocd=new Uint8Array(22);
+  const eocdV=new DataView(eocd.buffer);
+  eocdV.setUint32(0,0x06054b50,true);
+  eocdV.setUint16(4,0,true);
+  eocdV.setUint16(6,0,true);
+  eocdV.setUint16(8,files.length,true);
+  eocdV.setUint16(10,files.length,true);
+  eocdV.setUint32(12,cdSize,true);
+  eocdV.setUint32(16,cdOffset,true);
+  eocdV.setUint16(20,0,true);
+
+  const all=concat([...parts,...centralDir,eocd]);
+  dlBlob(all,'application/zip',zipName);
+}
+
+function concat(arrays){
+  const total=arrays.reduce(function(a,b){return a+b.length;},0);
+  const out=new Uint8Array(total);
+  let off=0;
+  arrays.forEach(function(a){out.set(a,off);off+=a.length;});
+  return out;
+}
+
+function crc32(data){
+  let crc=0xFFFFFFFF;
+  const table=crc32.table||(crc32.table=function(){
+    const t=new Uint32Array(256);
+    for(let i=0;i<256;i++){
+      let c=i;
+      for(let j=0;j<8;j++) c=c&1?(0xEDB88320^(c>>>1)):(c>>>1);
+      t[i]=c;
+    }
+    return t;
+  }());
+  for(let i=0;i<data.length;i++) crc=table[(crc^data[i])&0xFF]^(crc>>>8);
+  return (crc^0xFFFFFFFF)>>>0;
+}
+
+function dlBlob(data,mime,fname){
+  const blob=new Blob([data],{type:mime});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=fname;
+  a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+}
+
+/* ═══════════════════════════════════════════
+   3D FLIGHT VIEW — GOOGLE STREET VIEW ENGINE
+═══════════════════════════════════════════ */
+let gmapsLoaded=false, gmapsLoading=false;
+let svService=null, svPano=null;
+let flightTimeline=[];   // [{lat,lon,heading,panoId,distFromStart,wpIndex,gap:boolean}]
+let flightTotalDist=0;
+let flightIdx=0;          // current index into flightTimeline (float, for smooth scrub)
+let flightPlaying=false;
+let flightSpeedMult=1;
+let flightRAF=null;
+let flightLastTs=null;
+const FLIGHT_BASE_SPEED=5; // m/s baseline, matches wpSpeed default; recalculated from mission speed
+let flightMetersPerSec=5;
+
+/* ---- API key handling ---- */
+function saveGmapsKey(){
+  const k=document.getElementById('gmapsKey').value.trim();
+  if(!k){setFlyKeyStatus('Paste a valid API key first.','#ff3b5c');return;}
+  try{ localStorage.setItem('gmaps_api_key',k); }catch(e){}
+  setFlyKeyStatus('Key saved for this browser. Click "Fly Route" to launch.','#00d68f');
+}
+function loadSavedGmapsKey(){
+  let k='';
+  try{ k=localStorage.getItem('gmaps_api_key')||''; }catch(e){}
+  if(k) document.getElementById('gmapsKey').value=k;
+}
+function setFlyKeyStatus(msg,color){
+  const el=document.getElementById('gmapsKeyStatus');
+  if(el){el.textContent=msg;el.style.color=color||'#555570';}
+}
+
+function loadGoogleMaps(cb){
+  if(gmapsLoaded){cb();return;}
+  const key=document.getElementById('gmapsKey').value.trim()||(function(){try{return localStorage.getItem('gmaps_api_key')||'';}catch(e){return'';}})();
+  if(!key){
+    setStatusFly('Add your Google Maps API key in the field above first.','#ff3b5c');
+    return;
+  }
+  if(gmapsLoading){
+    window.__gmapsWaiters=window.__gmapsWaiters||[];
+    window.__gmapsWaiters.push(cb);
+    return;
+  }
+  gmapsLoading=true;
+  window.__onGmapsLoaded=function(){
+    gmapsLoaded=true;gmapsLoading=false;
+    svService=new google.maps.StreetViewService();
+    cb();
+    (window.__gmapsWaiters||[]).forEach(function(fn){fn();});
+    window.__gmapsWaiters=[];
+  };
+  const s=document.createElement('script');
+  s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&callback=__onGmapsLoaded';
+  s.async=true;
+  s.onerror=function(){
+    gmapsLoading=false;
+    setStatusFly('Failed to load Google Maps JS — check the API key and that Maps JavaScript API + Street View are enabled.','#ff3b5c');
+  };
+  document.head.appendChild(s);
+}
+
+/* ---- Build flight path from current route ---- */
+function getCurrentRoutePts(){
+  if(simplifiedPts && simplifiedPts.length>=2) return simplifiedPts.slice();
+  const s=getStart(), e=getEnd();
+  if(!s||!e) return null;
+  const pts=[s];
+  manualWaypoints.forEach(function(wp){pts.push(wp.slice());});
+  pts.push(e);
+  return pts.length>=2?pts:null;
+}
+
+function updateFlyRouteSummary(){
+  const el=document.getElementById('flyRouteSummary');
+  if(!el) return;
+  const pts=getCurrentRoutePts();
+  if(!pts){
+    el.innerHTML='No route yet. Build one in the Waypoints tab, then return here.';
+    return;
+  }
+  let d=0;
+  for(let i=1;i<pts.length;i++) d+=haversine(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]);
+  el.innerHTML='<span class="ok">✓ Route ready: '+pts.length+' points, '+(d/1000).toFixed(2)+' km</span><br>'+
+    'Will densify to ~25m steps and snap each step to the nearest Street View panorama.';
+}
+
+function flyAltUpdate(){
+  const v=document.getElementById('flyAlt').value;
+  document.getElementById('flyAltVal').textContent=v+' m';
+}
+
+/* Densify a polyline to ~stepMeters between points, carrying waypoint index */
+function densifyPath(pts,stepMeters){
+  const out=[];
+  let cum=0;
+  for(let i=0;i<pts.length-1;i++){
+    const [lat1,lon1]=pts[i], [lat2,lon2]=pts[i+1];
+    const segDist=haversine(lat1,lon1,lat2,lon2);
+    const brg=bearingBetween([lat1,lon1],[lat2,lon2])*180/Math.PI;
+    const heading=(brg+360)%360;
+    const steps=Math.max(1,Math.floor(segDist/stepMeters));
+    for(let s=0;s<steps;s++){
+      const t=s/steps;
+      out.push({
+        lat:lat1+(lat2-lat1)*t,
+        lon:lon1+(lon2-lon1)*t,
+        heading:heading,
+        distFromStart:cum+segDist*t,
+        wpIndex:i
+      });
+    }
+    cum+=segDist;
+  }
+  const last=pts[pts.length-1];
+  const lastBrg=out.length?out[out.length-1].heading:0;
+  out.push({lat:last[0],lon:last[1],heading:lastBrg,distFromStart:cum,wpIndex:pts.length-1});
+  return out;
+}
+
+/* Snap a list of {lat,lon,...} points to nearest Street View panos, in parallel-limited batches */
+function snapToStreetView(points,onDone,onProgress){
+  const CONCURRENCY=6;
+  const results=new Array(points.length);
+  let nextIdx=0, finished=0;
+
+  function runOne(i){
+    const p=points[i];
+    svService.getPanorama({location:{lat:p.lat,lng:p.lon},radius:75,source:google.maps.StreetViewSource.OUTDOOR},function(data,status){
+      if(status===google.maps.StreetViewStatus.OK){
+        results[i]=Object.assign({},p,{
+          panoId:data.location.pano,
+          panoLat:data.location.latLng.lat(),
+          panoLon:data.location.latLng.lng(),
+          gap:false
+        });
+      } else {
+        results[i]=Object.assign({},p,{panoId:null,gap:true});
+      }
+      finished++;
+      if(onProgress) onProgress(finished,points.length);
+      if(nextIdx<points.length){
+        const n=nextIdx++; runOne(n);
+      } else if(finished===points.length){
+        onDone(results);
+      }
+    });
+  }
+  const initial=Math.min(CONCURRENCY,points.length);
+  for(let k=0;k<initial;k++){ const n=nextIdx++; runOne(n); }
+  if(points.length===0) onDone([]);
+}
+
+/* Fill gaps: if a point has no pano, borrow the nearest neighbour's pano so the camera doesn't go blank */
+function fillPanoGaps(results){
+  let lastGood=null;
+  for(let i=0;i<results.length;i++){
+    if(results[i].panoId) lastGood=results[i];
+    else if(lastGood) results[i].panoId=lastGood.panoId;
+  }
+  // backward pass to cover any leading gap before the first good pano
+  lastGood=null;
+  for(let i=results.length-1;i>=0;i--){
+    if(!results[i].gap) lastGood=results[i];
+    else if(!results[i].panoId && lastGood) results[i].panoId=lastGood.panoId;
+  }
+  return results;
+}
+
+/* ---- Open / build flight ---- */
+function openFlightView(){
+  const pts=getCurrentRoutePts();
+  if(!pts){
+    setStatusFly('Set a start, end (and optional waypoints) first, then build or draw the route.','#ff3b5c');
+    switchToWpIfNeeded();
+    return;
+  }
+  document.getElementById('droneCam').classList.add('open');
+  initDroneCamDrag();
+  setDcStatus('Loading Google Maps…');
+  loadGoogleMaps(function(){
+    buildFlightFromPts(pts);
+  });
+}
+
+function switchToWpIfNeeded(){
+  switchTab('wp');
+}
+
+function buildFlightFromPts(pts){
+  setDcStatus('Densifying route…');
+  const dense=densifyPath(pts,25);
+  flightTotalDist=dense.length?dense[dense.length-1].distFromStart:0;
+  setDcStatus('Finding Street View coverage along route (0/'+dense.length+')…');
+  ensurePano();
+  snapToStreetView(dense,function(results){
+    flightTimeline=fillPanoGaps(results);
+    const covered=flightTimeline.filter(function(p){return !p.gap;}).length;
+    if(flightTimeline.every(function(p){return !p.panoId;})){
+      setDcStatus('No Street View coverage found anywhere near this route.');
+      setStatusFly('No Street View panoramas found near this route — try a route along a mapped road.','#ff3b5c');
+      return;
+    }
+    flightIdx=0;
+    document.getElementById('dcScrub').max=String(flightTimeline.length-1);
+    document.getElementById('dcScrub').value='0';
+    const spd=parseFloat(document.getElementById('wpSpeed').value)||5;
+    flightMetersPerSec=spd;
+    renderFlightFrame(0);
+    const gapCount=flightTimeline.length-covered;
+    setDcStatus(gapCount>0?
+      (covered+'/'+flightTimeline.length+' points matched · '+gapCount+' coverage gaps bridged.'):
+      'Full Street View coverage found along the route.');
+    setStatusFly('3D flight ready — '+covered+'/'+flightTimeline.length+' points on Street View.','#00d68f');
+  },function(done,total){
+    setDcStatus('Finding Street View coverage along route ('+done+'/'+total+')…');
+  });
+}
+
+function ensurePano(){
+  if(svPano) return;
+  svPano=new google.maps.StreetViewPanorama(document.getElementById('streetviewPano'),{
+    pano:null,
+    visible:false,
+    addressControl:false,
+    linksControl:false,
+    panControl:false,
+    zoomControl:false,
+    fullscreenControl:false,
+    motionTracking:false,
+    motionTrackingControl:false,
+    showRoadLabels:false,
+    disableDefaultUI:true,
+    clickToGo:false,
+    scrollwheel:false
+  });
+}
+
+/* ---- Render a single timeline frame to the pano + HUD ---- */
+function renderFlightFrame(idxFloat){
+  if(!flightTimeline.length) return;
+  const idx=Math.max(0,Math.min(flightTimeline.length-1,Math.round(idxFloat)));
+  const f=flightTimeline[idx];
+  if(svPano && f.panoId){
+    svPano.setPano(f.panoId);
+    svPano.setPov({heading:f.heading,pitch:simPitchFromAlt()});
+    svPano.setVisible(true);
+  }
+  const altM=parseInt(document.getElementById('flyAlt').value)||60;
+  document.getElementById('hudAlt').textContent=altM+' m';
+  document.getElementById('hudHdg').textContent=Math.round(f.heading)+'°';
+  document.getElementById('hudSpd').textContent=flightMetersPerSec.toFixed(1)+' m/s';
+  document.getElementById('hudWp').textContent=(f.wpIndex+1);
+  document.getElementById('hudDist').textContent=(f.distFromStart/1000).toFixed(2)+' km';
+  document.getElementById('dcScrub').value=String(idx);
+  flightIdx=idx;
+}
+
+function simPitchFromAlt(){
+  const altM=parseInt(document.getElementById('flyAlt').value)||60;
+  // Higher simulated altitude -> camera pitched further down, to sell the "drone overhead" feel
+  return -Math.min(45,Math.max(5,altM/6));
+}
+
+/* ---- Playback controls ---- */
+function toggleFlight(){
+  if(!flightTimeline.length) return;
+  flightPlaying=!flightPlaying;
+  document.getElementById('dcPlay').textContent=flightPlaying?'❚❚':'▶';
+  if(flightPlaying){
+    flightLastTs=null;
+    flightRAF=requestAnimationFrame(stepFlight);
+  } else if(flightRAF){
+    cancelAnimationFrame(flightRAF);
+  }
+}
+function stepFlight(ts){
+  if(!flightPlaying) return;
+  if(flightLastTs===null) flightLastTs=ts;
+  const dt=(ts-flightLastTs)/1000;
+  flightLastTs=ts;
+  const metersThisFrame=flightMetersPerSec*flightSpeedMult*dt;
+  // ~25m between timeline samples
+  const idxAdvance=metersThisFrame/25;
+  let next=flightIdx+idxAdvance;
+  if(next>=flightTimeline.length-1){
+    next=flightTimeline.length-1;
+    renderFlightFrame(next);
+    flightPlaying=false;
+    document.getElementById('dcPlay').textContent='▶';
+    setDcStatus('Reached end of route.');
+    return;
+  }
+  renderFlightFrame(next);
+  flightRAF=requestAnimationFrame(stepFlight);
+}
+function scrubFlight(v){
+  flightPlaying=false;
+  document.getElementById('dcPlay').textContent='▶';
+  if(flightRAF) cancelAnimationFrame(flightRAF);
+  renderFlightFrame(parseFloat(v));
+}
+function setFlightSpeed(v){
+  flightSpeedMult=parseFloat(v)||1;
+}
+
+/* ---- Drone cam window chrome ---- */
+function toggleDroneCamMin(){
+  const el=document.getElementById('droneCam');
+  el.classList.toggle('minimized');
+  document.getElementById('dcMin').textContent=el.classList.contains('minimized')?'▢':'–';
+}
+function closeFlightView(){
+  flightPlaying=false;
+  if(flightRAF) cancelAnimationFrame(flightRAF);
+  document.getElementById('droneCam').classList.remove('open');
+}
+function setDcStatus(msg){
+  const el=document.getElementById('dcStatus');
+  if(el) el.textContent=msg;
+}
+function setStatusFly(msg,color){
+  const el=document.getElementById('statusFly');
+  if(el){el.textContent=msg;el.style.color=color||'#555570';}
+}
+
+let dcDragBound=false;
+function initDroneCamDrag(){
+  if(dcDragBound) return;
+  dcDragBound=true;
+  const head=document.getElementById('dcHead');
+  const cam=document.getElementById('droneCam');
+  let dragging=false,startX=0,startY=0,startRight=0,startTop=0;
+  head.addEventListener('mousedown',function(e){
+    dragging=true;
+    const rect=cam.getBoundingClientRect();
+    const parentRect=cam.parentElement.getBoundingClientRect();
+    startX=e.clientX;startY=e.clientY;
+    startRight=parentRect.right-rect.right;
+    startTop=rect.top-parentRect.top;
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove',function(e){
+    if(!dragging) return;
+    const dx=e.clientX-startX, dy=e.clientY-startY;
+    cam.style.right=Math.max(4,startRight-dx)+'px';
+    cam.style.top=Math.max(4,startTop+dy)+'px';
+  });
+  window.addEventListener('mouseup',function(){dragging=false;});
+}
+
+/* ═══════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════ */
+initMap();
+bufUpdate();
+loadSavedGmapsKey();
+</script>
+</body>
+</html>
